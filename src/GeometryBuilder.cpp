@@ -341,22 +341,22 @@ MeshData GeometryBuilder::buildStaticWorld(const BackroomsWorld& world) {
             }
 
             // Build solid wall on any non-traversable edge
-            // Winding order chosen so normal points INWARD into the walkable cell!
+            // Winding order (fb -> fa -> ca -> cb) chosen so cross(fa-fb, ca-fb) points INWARD into the walkable cell!
             struct EdgeSpec {
                 int dir;
-                glm::vec3 fb, fa; // floor endpoints
+                glm::vec3 fb, fa; // floor endpoints (tangent = fa - fb)
                 glm::vec3 cb, ca; // ceiling endpoints
                 glm::vec3 inward;
             };
             EdgeSpec edges[4] = {
                 // dir 0: +X wall (x = x1), inward normal = -X
-                {0, {x1, f11, z1}, {x1, f10, z0}, {x1, c11, z1}, {x1, c10, z0}, {-1, 0, 0}},
+                {0, {x1, f10, z0}, {x1, f11, z1}, {x1, c10, z0}, {x1, c11, z1}, {-1, 0, 0}},
                 // dir 1: -X wall (x = x0), inward normal = +X
-                {1, {x0, f00, z0}, {x0, f01, z1}, {x0, c00, z0}, {x0, c01, z1}, { 1, 0, 0}},
+                {1, {x0, f01, z1}, {x0, f00, z0}, {x0, c01, z1}, {x0, c00, z0}, { 1, 0, 0}},
                 // dir 2: +Z wall (z = z1), inward normal = -Z
-                {2, {x0, f01, z1}, {x1, f11, z1}, {x0, c01, z1}, {x1, c11, z1}, { 0, 0,-1}},
+                {2, {x1, f11, z1}, {x0, f01, z1}, {x1, c11, z1}, {x0, c01, z1}, { 0, 0,-1}},
                 // dir 3: -Z wall (z = z0), inward normal = +Z
-                {3, {x1, f10, z0}, {x0, f00, z0}, {x1, c10, z0}, {x0, c00, z0}, { 0, 0, 1}}
+                {3, {x0, f00, z0}, {x1, f10, z0}, {x0, c00, z0}, {x1, c10, z0}, { 0, 0, 1}}
             };
 
             for (const auto& e : edges) {
@@ -369,18 +369,18 @@ MeshData GeometryBuilder::buildStaticWorld(const BackroomsWorld& world) {
                          {0.0f, 0.0f}, {CELL_SIZE, 0.0f}, {CELL_SIZE, hA}, {0.0f, hB},
                          static_cast<float>(MAT_WALLPAPER), damp);
 
-                // Protruding 3D wooden baseboard along wall bottom (0.12m high, 0.024m proud)
-                glm::vec3 off = e.inward * 0.024f;
+                // Protruding 3D wooden baseboard along wall bottom (0.13m high, 0.025m proud)
+                glm::vec3 off = e.inward * 0.025f;
                 glm::vec3 bb0 = e.fb + off;
                 glm::vec3 bb1 = e.fa + off;
-                glm::vec3 bt1 = e.fa + glm::vec3(0, 0.12f, 0) + off;
-                glm::vec3 bt0 = e.fb + glm::vec3(0, 0.12f, 0) + off;
+                glm::vec3 bt1 = e.fa + glm::vec3(0, 0.13f, 0) + off;
+                glm::vec3 bt0 = e.fb + glm::vec3(0, 0.13f, 0) + off;
                 pushQuad(out, bb0, bb1, bt1, bt0,
-                         {0, 0}, {CELL_SIZE, 0}, {CELL_SIZE, 0.12f}, {0, 0.12f},
+                         {0, 0}, {CELL_SIZE, 0}, {CELL_SIZE, 0.13f}, {0, 0.13f},
                          static_cast<float>(MAT_WOOD_TRIM), damp);
-                // Top ledge of baseboard
-                pushQuad(out, bt0, bt1, e.fa + glm::vec3(0, 0.12f, 0), e.fb + glm::vec3(0, 0.12f, 0),
-                         {0, 0}, {CELL_SIZE, 0}, {CELL_SIZE, 0.024f}, {0, 0.024f},
+                // Top ledge of baseboard (normal points +Y)
+                pushQuad(out, bt0, bt1, e.fa + glm::vec3(0, 0.13f, 0), e.fb + glm::vec3(0, 0.13f, 0),
+                         {0, 0}, {CELL_SIZE, 0}, {CELL_SIZE, 0.025f}, {0, 0.025f},
                          static_cast<float>(MAT_WOOD_TRIM), damp);
             }
         }
@@ -392,11 +392,12 @@ MeshData GeometryBuilder::buildStaticWorld(const BackroomsWorld& world) {
     for (const auto& lf : world.lights) {
         if (lf.behavior == LightBehavior::EXIT_EMERALD || lf.behavior == LightBehavior::SLIT_CYAN)
             continue;
+        // Skip static flat frame on sloped ramps so diffuser sits cleanly flush with sloped ceiling
+        if (std::fabs(lf.slopeTiltX) > 1e-4f || std::fabs(lf.slopeTiltZ) > 1e-4f)
+            continue;
 
         bool alongX = (std::fabs(lf.axis.x) >= std::fabs(lf.axis.z));
         float yaw = alongX ? 0.0f : (PI * 0.5f);
-        // Slightly recessed bezel frame sitting at ceiling surface
-        // Note: on ramps we also slightly flatten or tilt via position; keep frame slim so it never clips
         glm::vec3 fPos = lf.position + glm::vec3(0.0f, 0.02f, 0.0f);
         float matFrame = static_cast<float>(MAT_METAL_FRAME);
         // Outer perimeter rails around the 1.20m x 0.58m diffuser panel

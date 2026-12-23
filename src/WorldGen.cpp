@@ -921,13 +921,27 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
 
         if (!placedSlitDoor) {
             addProp(PropType::GLOW_SLIT_DOOR, dPos, yaw, glm::vec3(1.15f, 2.25f, 0.14f), false, glm::vec2(0.0f));
-            // Add subtle cold cyan-white glow light right in front of the door crack!
+            // Dim/extinguish ceiling troffers right in front of the glowing slit door so its eerie cold light dominates
+            int adjX = de.gx + dirDX(de.openDir);
+            int adjZ = de.gz + dirDZ(de.openDir);
+            for (auto& lf : lights) {
+                if ((lf.gx == de.gx && lf.gz == de.gz) || (lf.gx == adjX && lf.gz == adjZ)) {
+                    if (lf.behavior != LightBehavior::DEAD) {
+                        if (lf.behavior == LightBehavior::STEADY) stats.steadyLights--;
+                        else if (lf.behavior == LightBehavior::FLICKER) stats.flickerLights--;
+                        lf.behavior = LightBehavior::DEAD;
+                        lf.intensity = 0.0f;
+                        stats.deadLights++;
+                    }
+                }
+            }
+            // Add eerie cold cyan-white glow light right in front of the door crack
             LightFixture slitLight;
-            slitLight.position = dPos + glm::vec3(dirDX(de.openDir) * 0.22f, 1.15f, dirDZ(de.openDir) * 0.22f);
-            slitLight.axis = glm::vec3(0.0f, 0.75f, 0.0f);
-            slitLight.color = glm::vec3(0.55f, 0.88f, 0.96f);
-            slitLight.intensity = 1.15f;
-            slitLight.radius = 9.0f;
+            slitLight.position = dPos + glm::vec3(dirDX(de.openDir) * 0.24f, 1.15f, dirDZ(de.openDir) * 0.24f);
+            slitLight.axis = glm::vec3(0.0f, 0.85f, 0.0f);
+            slitLight.color = glm::vec3(0.45f, 0.88f, 1.00f);
+            slitLight.intensity = 1.65f;
+            slitLight.radius = 10.0f;
             slitLight.phase = 0.0f;
             slitLight.behavior = LightBehavior::SLIT_CYAN;
             slitLight.gx = de.gx;
@@ -946,17 +960,18 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         if (signCount >= 3) break;
         glm::vec2 c = cellCenterXZ(jx, jz);
         float ceilY = getCeilingHeight(c.x, c.y);
-        // Orient parallel to one of the walls
-        float yaw = (signCount % 2 == 0) ? 0.0f : 1.5707963f;
+        // Face broad glowing arrow down a traversable approach axis (North/South if open N/S, else East/West)
+        bool openNS = canTraverseEdge(jx, jz, 2) || canTraverseEdge(jx, jz, 3);
+        float yaw = openNS ? 0.0f : 1.5707963f;
         glm::vec3 sPos(c.x, ceilY - 0.34f, c.y);
-        addProp(PropType::EXIT_ARROW_SIGN, sPos, yaw, glm::vec3(0.68f, 0.26f, 0.08f), false, glm::vec2(0.0f));
+        addProp(PropType::EXIT_ARROW_SIGN, sPos, yaw, glm::vec3(0.74f, 0.28f, 0.08f), false, glm::vec2(0.0f));
 
         LightFixture signGlow;
         signGlow.position = sPos - glm::vec3(0.0f, 0.16f, 0.0f);
-        signGlow.axis = glm::vec3(0.20f, 0.0f, 0.0f);
-        signGlow.color = glm::vec3(0.28f, 0.92f, 0.52f);
-        signGlow.intensity = 0.42f;
-        signGlow.radius = 5.5f;
+        signGlow.axis = openNS ? glm::vec3(0.24f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 0.24f);
+        signGlow.color = glm::vec3(0.28f, 0.94f, 0.52f);
+        signGlow.intensity = 0.55f;
+        signGlow.radius = 6.0f;
         signGlow.phase = f01(rng) * 30.0f;
         signGlow.behavior = LightBehavior::EXIT_EMERALD;
         signGlow.gx = jx;
@@ -1253,18 +1268,20 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
         if (found) break;
     }
 
-    // Shot 5: Branching T-Junction / Crossroads with glowing emerald Exit Arrow Sign
+    // Shot 5: Branching T-Junction / Crossroads facing the broad face of a glowing emerald Exit Arrow Sign
     for (const auto& p : props) {
         if (p.type == PropType::EXIT_ARROW_SIGN) {
             int jx, jz;
             worldToGrid(p.position.x, p.position.z, jx, jz);
-            for (int d = 0; d < 4; ++d) {
+            bool faceNS = (std::fabs(p.yawRad) < 0.5f);
+            int preferred[4] = { faceNS ? 2 : 0, faceNS ? 3 : 1, faceNS ? 0 : 2, faceNS ? 1 : 3 };
+            for (int d : preferred) {
                 if (canTraverseEdge(jx, jz, d)) {
                     int nx = jx + dirDX(d), nz = jz + dirDZ(d);
                     glm::vec2 c = cellCenterXZ(nx, nz);
                     shots.push_back({"05_branch_exit_sign", "Corridor Branch & Glowing Emerald Sign",
                                      glm::vec3(c.x, getFloorHeight(c.x, c.y) + PLAYER_EYE_HEIGHT, c.y),
-                                     yawFromDir(oppDir(d)), 2.0f});
+                                     yawFromDir(oppDir(d)), 5.0f});
                     break;
                 }
             }

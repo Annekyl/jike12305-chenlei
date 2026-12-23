@@ -100,11 +100,11 @@ void evalWallpaper(out vec3 albedo, out float specStrength, out float shininess,
     // Classic Backrooms repeating chevron/diamond damask motif
     vec2 cell = vec2(fract(vUV.x * 4.545) - 0.5, fract(vUV.y * 2.8) - 0.5);
     float diamond = abs(cell.x * 1.45) + abs(cell.y * 0.95);
-    float ring1 = smoothstep(0.032, 0.012, abs(diamond - 0.26));
-    float arrow = smoothstep(0.025, 0.008, sdSegment(vec2(abs(cell.x), cell.y), vec2(0.0, 0.14), vec2(0.14, -0.02)));
-    float stem  = smoothstep(0.022, 0.008, sdSegment(cell, vec2(0.0, -0.16), vec2(0.0, 0.12)));
-    float motif = clamp(max(ring1 * 0.7, max(arrow, stem)), 0.0, 1.0);
-    albedo = mix(albedo, motifColor, motif * 0.42);
+    float ring1 = smoothstep(0.036, 0.012, abs(diamond - 0.26));
+    float arrow = smoothstep(0.028, 0.008, sdSegment(vec2(abs(cell.x), cell.y), vec2(0.0, 0.14), vec2(0.14, -0.02)));
+    float stem  = smoothstep(0.024, 0.008, sdSegment(cell, vec2(0.0, -0.16), vec2(0.0, 0.12)));
+    float motif = clamp(max(ring1 * 0.78, max(arrow, stem)), 0.0, 1.0);
+    albedo = mix(albedo, motifColor, motif * 0.56);
 
     // Subtle vertical wallpaper seam every 0.80m
     float seam = smoothstep(0.009, 0.0, abs(fract(vUV.x * 1.25) - 0.5));
@@ -331,7 +331,7 @@ void main() {
     else if (mat == 11){ albedo = vec3(0.035, 0.036, 0.032); specStrength = 0.02; shininess = 8.0; ao = 0.5; }
 
     // Very low ambient bounce so dead-light corridors genuinely sink into eerie darkness
-    vec3 ambientColor = mix(vec3(0.032, 0.042, 0.038), vec3(0.058, 0.054, 0.036), elevT);
+    vec3 ambientColor = mix(vec3(0.022, 0.032, 0.028), vec3(0.040, 0.038, 0.025), elevT);
     vec3 litColor = albedo * ambientColor * ao;
 
     // Accumulate multi-light fluorescent tube / area lights with distance attenuation
@@ -351,8 +351,9 @@ void main() {
         float dist = length(toLight);
         vec3 Ldir = toLight / max(dist, 0.0001);
 
-        // Physically motivated inverse-quadratic distance attenuation
-        float att = 1.0 / (1.0 + 0.17 * dist + 0.072 * dist * dist);
+        // Physically motivated inverse-quadratic distance attenuation with soft cutoff
+        float att = 1.0 / (1.0 + 0.18 * dist + 0.115 * dist * dist);
+        att *= smoothstep(13.5, 5.0, dist);
 
         // Recessed ceiling troffers cast light primarily downward (soft ceiling bounce)
         float cone = 1.0;
