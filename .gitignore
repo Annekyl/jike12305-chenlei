@@ -1,0 +1,28 @@
+# Build outputs
+build/
+out/
+bin/
+*.exe
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+
+# IDE / OS
+.vs/
+.vscode/
+*.suo
+*.user
+*.sln
+*.vcxproj*
+.DS_Store
+Thumbs.db
+
+# Course handout / local archives (not project source)
+上机准备.zip
+上机说明.pdf
+*.msi
+*.zip
