@@ -8,11 +8,12 @@
 
 namespace {
 
+constexpr float PI = 3.14159265358979323846f;
+
 inline float clampf(float v, float lo, float hi) {
     return std::max(lo, std::min(hi, v));
 }
 
-// Push circle (cx, cz, r) out of 2D AABB [minX, maxX] x [minZ, maxZ]
 void pushOutOfAABB(float& cx, float& cz, float r, float minX, float maxX, float minZ, float maxZ) {
     float closestX = clampf(cx, minX, maxX);
     float closestZ = clampf(cz, minZ, maxZ);
@@ -26,7 +27,6 @@ void pushOutOfAABB(float& cx, float& cz, float r, float minX, float maxX, float 
             cx += (dx / dist) * push;
             cz += (dz / dist) * push;
         } else {
-            // Center is inside box; push along shallowest axis
             float dLeft  = cx - minX;
             float dRight = maxX - cx;
             float dTop   = cz - minZ;
@@ -55,10 +55,10 @@ float BackroomsWorld::getCellCornerFloorY(int gx, int gz, int cx, int cz) const 
     if (c.isRamp()) {
         float tLocal = 0.0f;
         switch (c.rampDir) {
-            case 0: tLocal = static_cast<float>(cx); break;         // +X
-            case 1: tLocal = static_cast<float>(1 - cx); break;     // -X
-            case 2: tLocal = static_cast<float>(cz); break;         // +Z
-            case 3: tLocal = static_cast<float>(1 - cz); break;     // -Z
+            case 0: tLocal = static_cast<float>(cx); break;
+            case 1: tLocal = static_cast<float>(1 - cx); break;
+            case 2: tLocal = static_cast<float>(cz); break;
+            case 3: tLocal = static_cast<float>(1 - cz); break;
             default: tLocal = 0.0f; break;
         }
         float t = (c.type == CellType::RAMP_HIGH) ? (0.5f * tLocal) : (0.5f + 0.5f * tLocal);
@@ -145,23 +145,21 @@ bool BackroomsWorld::canTraverseEdge(int gx, int gz, int dir) const {
     const Cell& b = grid[nx][nz];
     if (!a.isWalkable() || !b.isWalkable()) return false;
 
-    // Ramps can ONLY be entered/exited along their ramp axis
     if (a.isRamp() && dir != a.rampDir && dir != oppDir(a.rampDir)) return false;
     if (b.isRamp() && dir != b.rampDir && dir != oppDir(b.rampDir)) return false;
 
-    // Verify exact height match at both corners of the shared edge
     int ac1x, ac1z, ac2x, ac2z;
     int bc1x, bc1z, bc2x, bc2z;
-    if (dir == 0) { // +X edge of A meets -X edge of B
+    if (dir == 0) {
         ac1x = 1; ac1z = 0; ac2x = 1; ac2z = 1;
         bc1x = 0; bc1z = 0; bc2x = 0; bc2z = 1;
-    } else if (dir == 1) { // -X edge of A meets +X edge of B
+    } else if (dir == 1) {
         ac1x = 0; ac1z = 0; ac2x = 0; ac2z = 1;
         bc1x = 1; bc1z = 0; bc2x = 1; bc2z = 1;
-    } else if (dir == 2) { // +Z edge of A meets -Z edge of B
+    } else if (dir == 2) {
         ac1x = 0; ac1z = 1; ac2x = 1; ac2z = 1;
         bc1x = 0; bc1z = 0; bc2x = 1; bc2z = 0;
-    } else { // -Z edge of A meets +Z edge of B
+    } else {
         ac1x = 0; ac1z = 0; ac2x = 1; ac2z = 0;
         bc1x = 0; bc1z = 1; bc2x = 1; bc2z = 1;
     }
@@ -189,7 +187,6 @@ void BackroomsWorld::generate(uint32_t seed) {
             return;
         }
     }
-    // Fallback deterministic seed guaranteed to succeed
     tryGenerateOnce(421337u);
     stats.seed = 421337u;
 }
@@ -206,28 +203,21 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
     propColliders.clear();
     stats = WorldStats{};
 
-    // ---------------------------------------------------------
-    // 1. Carve Upper Spawn Lobby (3x3 flat room around center-west)
-    // ---------------------------------------------------------
     std::uniform_int_distribution<int> lobbyOff(-1, 1);
     int lobbyCX = 8 + lobbyOff(rng);
     int lobbyCZ = 12 + lobbyOff(rng);
 
-    for (int dx = -1; dx <= 1; ++dx) {
-        for (int dz = -1; dz <= 1; ++dz) {
+    for (int dx = -1; dx <= 1; ++dx)
+        for (int dz = -1; dz <= 1; ++dz)
             grid[lobbyCX + dx][lobbyCZ + dz].type = CellType::UPPER_LOBBY;
-        }
-    }
 
     int spawnGX = lobbyCX;
     int spawnGZ = lobbyCZ;
 
-    // Helper: check if cell is inside safe inner margin [1 .. GRID_SIZE-2]
     auto insideMargin = [](int x, int z) {
         return x >= 1 && x <= GRID_SIZE - 2 && z >= 1 && z <= GRID_SIZE - 2;
     };
 
-    // Helper: count orthogonal walkable neighbors of (x, z)
     auto countWalkableNeighbors = [&](int x, int z) {
         int cnt = 0;
         for (int d = 0; d < 4; ++d) {
@@ -237,17 +227,8 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         return cnt;
     };
 
-    // ---------------------------------------------------------
-    // 2. Carve Upper Level Corridor Network (long hallways, turns, branches, loop)
-    // ---------------------------------------------------------
-    struct BranchTip {
-        int x, z;
-        int dir;
-        int depth;
-    };
-
+    struct BranchTip { int x, z, dir, depth; };
     std::vector<BranchTip> frontier;
-    // Seed 3-4 initial exits out of the lobby
     std::vector<int> dirs = {0, 1, 2, 3};
     std::shuffle(dirs.begin(), dirs.end(), rng);
     for (int d : dirs) {
@@ -271,41 +252,24 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         upperSteps++;
 
         int segLen = lenDist(rng);
-        int cx = tip.x;
-        int cz = tip.z;
-        int curDir = tip.dir;
-        int carved = 0;
+        int cx = tip.x, cz = tip.z, curDir = tip.dir, carved = 0;
 
         for (int s = 0; s < segLen; ++s) {
             int nx = cx + dirDX(curDir);
             int nz = cz + dirDZ(curDir);
             if (!insideMargin(nx, nz)) break;
-            // Reserve eastern portion slightly for lower level, but allow plenty of room
             if (nx > GRID_SIZE - 4 && tip.depth > 1) break;
+            if (grid[nx][nz].type != CellType::SOLID) break;
+            if (countWalkableNeighbors(nx, nz) > 1) break;
 
-            if (grid[nx][nz].type != CellType::SOLID) {
-                // Allow occasional intentional loop back into an existing upper corridor
-                if (grid[nx][nz].isUpper() && carved >= 2 && prob100(rng) < 35) {
-                    // Already adjacent -> loop formed!
-                }
-                break;
-            }
-            // Avoid wide accidental 2x2 blobs: allow cell only if it touches <= 1 existing walkable cell
-            if (countWalkableNeighbors(nx, nz) > 1) {
-                break;
-            }
             grid[nx][nz].type = CellType::UPPER_CORRIDOR;
-            cx = nx;
-            cz = nz;
-            carved++;
+            cx = nx; cz = nz; carved++;
 
-            // Mid-corridor perpendicular branch chance
             if (carved >= 2 && s < segLen - 1 && prob100(rng) < 38 && tip.depth < 4) {
                 int perp1 = (curDir < 2) ? 2 : 0;
                 int perp2 = oppDir(perp1);
                 int bDir = (prob100(rng) < 50) ? perp1 : perp2;
-                int bx = cx + dirDX(bDir);
-                int bz = cz + dirDZ(bDir);
+                int bx = cx + dirDX(bDir), bz = cz + dirDZ(bDir);
                 if (insideMargin(bx, bz) && grid[bx][bz].type == CellType::SOLID && countWalkableNeighbors(bx, bz) == 1) {
                     grid[bx][bz].type = CellType::UPPER_CORRIDOR;
                     frontier.push_back({bx, bz, bDir, tip.depth + 1});
@@ -314,17 +278,14 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         }
 
         if (carved >= 1 && tip.depth < 4) {
-            // Turn left, turn right, or both (T-junction!)
             int perp1 = (curDir < 2) ? 2 : 0;
             int perp2 = oppDir(perp1);
             if (prob100(rng) < 50) std::swap(perp1, perp2);
-
             int branchesToAdd = (prob100(rng) < 55) ? 2 : 1;
             int added = 0;
             for (int bDir : {perp1, perp2}) {
                 if (added >= branchesToAdd) break;
-                int bx = cx + dirDX(bDir);
-                int bz = cz + dirDZ(bDir);
+                int bx = cx + dirDX(bDir), bz = cz + dirDZ(bDir);
                 if (insideMargin(bx, bz) && grid[bx][bz].type == CellType::SOLID && countWalkableNeighbors(bx, bz) == 1) {
                     grid[bx][bz].type = CellType::UPPER_CORRIDOR;
                     frontier.push_back({bx, bz, bDir, tip.depth + 1});
@@ -334,7 +295,7 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         }
     }
 
-    // Add a small secondary Upper Side Room (2x2) if space permits
+    // Secondary 2x2 Upper Side Room
     for (int tries = 0; tries < 30; ++tries) {
         int rx = 2 + static_cast<int>(rng() % (GRID_SIZE - 6));
         int rz = 2 + static_cast<int>(rng() % (GRID_SIZE - 6));
@@ -362,17 +323,9 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         }
     }
 
-    // ---------------------------------------------------------
-    // 3. Place Primary Descending Ramp (Upper -> Lower)
-    //    2 cells: RAMP_HIGH, RAMP_LOW, then a Lower Landing cell
-    //    Enforce strict solid side walls around the ramp!
-    // ---------------------------------------------------------
-    struct RampCandidate {
-        int ux, uz; // Upper entry cell
-        int dir;    // Descent direction
-    };
+    // Primary Descending Ramp
+    struct RampCandidate { int ux, uz, dir; };
     std::vector<RampCandidate> rampCands;
-
     for (int x = 2; x < GRID_SIZE - 2; ++x) {
         for (int z = 2; z < GRID_SIZE - 2; ++z) {
             if (!grid[x][z].isUpper()) continue;
@@ -383,18 +336,14 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
                 int l2x = x + dirDX(d) * 4, l2z = z + dirDZ(d) * 4;
                 if (!insideMargin(r1x, r1z) || !insideMargin(r2x, r2z) ||
                     !insideMargin(lx, lz)   || !insideMargin(l2x, l2z)) continue;
-
-                // All 4 cells ahead must be SOLID
                 if (grid[r1x][r1z].isWalkable() || grid[r2x][r2z].isWalkable() ||
                     grid[lx][lz].isWalkable()   || grid[l2x][l2z].isWalkable()) continue;
 
-                // Check perpendicular side buffers of r1, r2, and l1 are SOLID so ramp has clean retaining walls
                 int p1 = (d < 2) ? 2 : 0;
                 int p2 = oppDir(p1);
                 bool sidesClear = true;
                 for (int step = 1; step <= 3; ++step) {
-                    int sx = x + dirDX(d) * step;
-                    int sz = z + dirDZ(d) * step;
+                    int sx = x + dirDX(d) * step, sz = z + dirDZ(d) * step;
                     for (int pd : {p1, p2}) {
                         int tx = sx + dirDX(pd), tz = sz + dirDZ(pd);
                         if (!inBounds(tx, tz) || grid[tx][tz].isWalkable()) {
@@ -404,17 +353,13 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
                     }
                     if (!sidesClear) break;
                 }
-                if (sidesClear) {
-                    rampCands.push_back({x, z, d});
-                }
+                if (sidesClear) rampCands.push_back({x, z, d});
             }
         }
     }
-
     if (rampCands.empty()) return false;
 
     std::shuffle(rampCands.begin(), rampCands.end(), rng);
-    // Prefer a ramp not too far from spawn so the player can find it readily, yet past at least one corridor
     std::sort(rampCands.begin(), rampCands.end(), [&](const RampCandidate& a, const RampCandidate& b) {
         int da = std::abs(a.ux - spawnGX) + std::abs(a.uz - spawnGZ);
         int db = std::abs(b.ux - spawnGX) + std::abs(b.uz - spawnGZ);
@@ -432,13 +377,10 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
     grid[r1x][r1z].rampDir = rd;
     grid[r2x][r2z].type = CellType::RAMP_LOW;
     grid[r2x][r2z].rampDir = rd;
-
-    grid[lx][lz].type = CellType::LOWER_CORRIDOR;
+    grid[lx][lz].type   = CellType::LOWER_CORRIDOR;
     grid[l2x][l2z].type = CellType::LOWER_CORRIDOR;
 
-    // ---------------------------------------------------------
-    // 4. Carve Lower Sub-Level Corridors, Branches & Damp Hall
-    // ---------------------------------------------------------
+    // Lower Sub-Level Corridors
     std::vector<BranchTip> lowerFrontier;
     lowerFrontier.push_back({l2x, l2z, rd, 0});
     {
@@ -462,18 +404,10 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         lowerSteps++;
 
         int segLen = lenDist(rng);
-        int cx = tip.x;
-        int cz = tip.z;
-        int curDir = tip.dir;
-        int carved = 0;
-
+        int cx = tip.x, cz = tip.z, curDir = tip.dir, carved = 0;
         for (int s = 0; s < segLen; ++s) {
-            int nx = cx + dirDX(curDir);
-            int nz = cz + dirDZ(curDir);
-            if (!insideMargin(nx, nz)) break;
-            if (grid[nx][nz].type != CellType::SOLID) break;
-
-            // Keep lower cells cleanly separated from upper/ramp cells to avoid confusing false-adjacent steps
+            int nx = cx + dirDX(curDir), nz = cz + dirDZ(curDir);
+            if (!insideMargin(nx, nz) || grid[nx][nz].type != CellType::SOLID) break;
             bool touchesNonLower = false;
             int lowerNeighbors = 0;
             for (int d = 0; d < 4; ++d) {
@@ -485,9 +419,7 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
             if (touchesNonLower || lowerNeighbors > 1) break;
 
             grid[nx][nz].type = CellType::LOWER_CORRIDOR;
-            cx = nx;
-            cz = nz;
-            carved++;
+            cx = nx; cz = nz; carved++;
         }
 
         if (carved >= 1 && tip.depth < 4) {
@@ -513,7 +445,7 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         }
     }
 
-    // Try to expand one lower corridor cell into a 2x2 Damp Sub-Lobby
+    // Expand one lower area into 2x2 Damp Sub-Lobby
     for (int x = 2; x < GRID_SIZE - 3; ++x) {
         bool done = false;
         for (int z = 2; z < GRID_SIZE - 3; ++z) {
@@ -528,10 +460,7 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
                         return true;
                     };
                     if (safeLower(x+1, z) && safeLower(x, z+1) && safeLower(x+1, z+1)) {
-                        grid[x][z].type     = CellType::LOWER_LOBBY;
-                        grid[x+1][z].type   = CellType::LOWER_LOBBY;
-                        grid[x][z+1].type   = CellType::LOWER_LOBBY;
-                        grid[x+1][z+1].type = CellType::LOWER_LOBBY;
+                        grid[x][z].type = grid[x+1][z].type = grid[x][z+1].type = grid[x+1][z+1].type = CellType::LOWER_LOBBY;
                         done = true;
                         break;
                     }
@@ -541,7 +470,7 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         if (done) break;
     }
 
-    // Try to add a SECOND ascending ramp (Lower -> Upper) to create an optional vertical loop or second slope!
+    // Optional second connecting ramp
     for (int x = 2; x < GRID_SIZE - 2; ++x) {
         bool placedSecond = false;
         for (int z = 2; z < GRID_SIZE - 2; ++z) {
@@ -554,7 +483,6 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
                 if (grid[a1x][a1z].type != CellType::SOLID || grid[a2x][a2z].type != CellType::SOLID) continue;
                 if (!grid[a3x][a3z].isLower()) continue;
 
-                // Ensure sides of a1 and a2 are SOLID
                 int p1 = (d < 2) ? 2 : 0;
                 int p2 = oppDir(p1);
                 bool ok = true;
@@ -579,14 +507,8 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         if (placedSecond) break;
     }
 
-    // ---------------------------------------------------------
-    // 5. Validate connectivity & hard assignment constraints
-    // ---------------------------------------------------------
-    if (!validateLayout(spawnGX, spawnGZ)) {
-        return false;
-    }
+    if (!validateLayout(spawnGX, spawnGZ)) return false;
 
-    // Set spawn position at center of lobby facing an open corridor
     glm::vec2 sc = cellCenterXZ(spawnGX, spawnGZ);
     spawnPos = glm::vec3(sc.x, getFloorHeight(sc.x, sc.y) + PLAYER_EYE_HEIGHT, sc.y);
     spawnYaw = -90.0f;
@@ -602,27 +524,19 @@ bool BackroomsWorld::tryGenerateOnce(uint32_t attemptSeed) {
         }
     }
 
-    // ---------------------------------------------------------
-    // 6. Populate lighting fixtures, dampness, missing tiles, and low-horror props
-    // ---------------------------------------------------------
     populateLightsAndProps(attemptSeed, spawnGX, spawnGZ);
+    buildShadowGrid();
     markVisited(spawnPos.x, spawnPos.z);
     return true;
 }
 
 bool BackroomsWorld::validateLayout(int spawnGX, int spawnGZ) {
-    // BFS reachability from spawn
     bool reached[GRID_SIZE][GRID_SIZE] = {};
     std::queue<std::pair<int, int>> q;
     q.push({spawnGX, spawnGZ});
     reached[spawnGX][spawnGZ] = true;
 
-    int reachedCount = 0;
-    int totalWalkable = 0;
-    int rampHighCount = 0;
-    int rampLowCount = 0;
-    int lowerWalkable = 0;
-
+    int reachedCount = 0, totalWalkable = 0, rampHighCount = 0, rampLowCount = 0, lowerWalkable = 0;
     for (int x = 0; x < GRID_SIZE; ++x)
         for (int z = 0; z < GRID_SIZE; ++z)
             if (grid[x][z].isWalkable()) totalWalkable++;
@@ -646,65 +560,47 @@ bool BackroomsWorld::validateLayout(int spawnGX, int spawnGZ) {
         }
     }
 
-    // Must be 100% connected!
     if (reachedCount != totalWalkable || totalWalkable < 40) return false;
     if (rampHighCount < 1 || rampLowCount < 1 || lowerWalkable < 8) return false;
 
-    // Count distinct maximal straight corridors (horizontal & vertical runs of length >= 2 of corridor/ramp cells)
     int corridorRuns = 0;
-    // Horizontal runs
     for (int z = 0; z < GRID_SIZE; ++z) {
         int run = 0;
         for (int x = 0; x < GRID_SIZE; ++x) {
             bool isCorr = (grid[x][z].type == CellType::UPPER_CORRIDOR ||
                            grid[x][z].type == CellType::LOWER_CORRIDOR ||
                            grid[x][z].isRamp());
-            if (isCorr && (run == 0 || canTraverseEdge(x - 1, z, 0))) {
-                run++;
-            } else {
-                if (run >= 2) corridorRuns++;
-                run = isCorr ? 1 : 0;
-            }
+            if (isCorr && (run == 0 || canTraverseEdge(x - 1, z, 0))) run++;
+            else { if (run >= 2) corridorRuns++; run = isCorr ? 1 : 0; }
         }
         if (run >= 2) corridorRuns++;
     }
-    // Vertical runs
     for (int x = 0; x < GRID_SIZE; ++x) {
         int run = 0;
         for (int z = 0; z < GRID_SIZE; ++z) {
             bool isCorr = (grid[x][z].type == CellType::UPPER_CORRIDOR ||
                            grid[x][z].type == CellType::LOWER_CORRIDOR ||
                            grid[x][z].isRamp());
-            if (isCorr && (run == 0 || canTraverseEdge(x, z - 1, 2))) {
-                run++;
-            } else {
-                if (run >= 2) corridorRuns++;
-                run = isCorr ? 1 : 0;
-            }
+            if (isCorr && (run == 0 || canTraverseEdge(x, z - 1, 2))) run++;
+            else { if (run >= 2) corridorRuns++; run = isCorr ? 1 : 0; }
         }
         if (run >= 2) corridorRuns++;
     }
 
-    // Count turns and branches
-    int turns = 0;
-    int branches = 0;
+    int turns = 0, branches = 0;
     for (int x = 0; x < GRID_SIZE; ++x) {
         for (int z = 0; z < GRID_SIZE; ++z) {
             if (grid[x][z].type != CellType::UPPER_CORRIDOR &&
                 grid[x][z].type != CellType::LOWER_CORRIDOR) continue;
-            bool e = canTraverseEdge(x, z, 0);
-            bool w = canTraverseEdge(x, z, 1);
-            bool s = canTraverseEdge(x, z, 2);
-            bool n = canTraverseEdge(x, z, 3);
+            bool e = canTraverseEdge(x, z, 0), w = canTraverseEdge(x, z, 1);
+            bool s = canTraverseEdge(x, z, 2), n = canTraverseEdge(x, z, 3);
             int deg = (e ? 1 : 0) + (w ? 1 : 0) + (s ? 1 : 0) + (n ? 1 : 0);
             if (deg >= 3) branches++;
             if ((e || w) && (n || s)) turns++;
         }
     }
 
-    if (corridorRuns < 8) return false;
-    if (turns < 5) return false;
-    if (branches < 2) return false;
+    if (corridorRuns < 8 || turns < 5 || branches < 2) return false;
 
     stats.walkableCells = totalWalkable;
     stats.corridorCount = corridorRuns;
@@ -718,37 +614,37 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
     std::mt19937 rng(seed ^ 0x51F2A3B1u);
     std::uniform_real_distribution<float> f01(0.0f, 1.0f);
 
-    // 1. Dampness & occasional missing dark acoustic ceiling tiles
+    // 1. Dampness, missing ceiling tiles, and dangling plenum cables
     for (int x = 0; x < GRID_SIZE; ++x) {
         for (int z = 0; z < GRID_SIZE; ++z) {
             if (!grid[x][z].isWalkable()) continue;
-            float baseDamp = grid[x][z].isLower() ? 0.65f : 0.22f;
-            grid[x][z].dampness = clampf(baseDamp + (f01(rng) - 0.5f) * 0.35f, 0.05f, 1.0f);
+            float baseDamp = grid[x][z].isLower() ? 0.68f : 0.24f;
+            grid[x][z].dampness = clampf(baseDamp + (f01(rng) - 0.5f) * 0.36f, 0.05f, 1.0f);
             if (!grid[x][z].isRamp() && !(x == spawnGX && z == spawnGZ)) {
-                if (f01(rng) < (grid[x][z].isLower() ? 0.14f : 0.08f)) {
+                if (f01(rng) < (grid[x][z].isLower() ? 0.16f : 0.09f)) {
                     grid[x][z].hasMissingCeilingTile = true;
+                    if (grid[x][z].isLower() || f01(rng) < 0.45f) {
+                        grid[x][z].hasHangingCables = true;
+                    }
                 }
             }
         }
     }
 
-    // 2. Place ceiling fluorescent fixtures evenly across corridors, lobbies, and ramps
-    int flickerBudget = 4;
-    int deadBudget = 3;
+    // 2. Ceiling fluorescent troffers
+    int flickerBudget = 5;
+    int deadBudget = 4;
 
-    // Guaranteed bright steady light above spawn lobby
     auto addTroffer = [&](int gx, int gz, LightBehavior beh, bool alongX) {
         glm::vec2 c = cellCenterXZ(gx, gz);
         float ceilY = getCeilingHeight(c.x, c.y);
         LightFixture lf;
         lf.position = glm::vec3(c.x, ceilY - 0.04f, c.y);
         lf.axis = alongX ? glm::vec3(0.55f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 0.55f);
-        lf.gx = gx;
-        lf.gz = gz;
+        lf.gx = gx; lf.gz = gz;
         lf.phase = f01(rng) * 100.0f;
         lf.behavior = beh;
 
-        // Tilt along ramp ceiling if on ramp
         if (grid[gx][gz].isRamp()) {
             float slopeAngle = std::atan2(LOWER_CEIL_Y - UPPER_CEIL_Y, 2.0f * CELL_SIZE);
             int rd = grid[gx][gz].rampDir;
@@ -760,18 +656,16 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         }
 
         if (grid[gx][gz].isLower()) {
-            // Colder greenish-sickly fluorescent tube in lower damp conduit zone
-            lf.color = glm::vec3(0.84f, 0.96f, 0.85f);
-            lf.intensity = 1.45f;
+            lf.color = glm::vec3(0.76f, 0.96f, 0.84f);
+            lf.intensity = 1.55f;
         } else {
-            // Classic Backrooms Level 0 warm-mustard sickly fluorescent white
-            lf.color = glm::vec3(1.00f, 0.96f, 0.78f);
-            lf.intensity = 1.65f;
+            lf.color = glm::vec3(1.00f, 0.94f, 0.72f);
+            lf.intensity = 1.85f;
         }
-        lf.radius = 12.5f;
+        lf.radius = 14.0f;
 
         if (beh == LightBehavior::FLICKER) {
-            lf.intensity *= 0.92f;
+            lf.intensity *= 0.90f;
             stats.flickerLights++;
         } else if (beh == LightBehavior::DEAD) {
             lf.intensity = 0.0f;
@@ -785,62 +679,38 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
     for (int x = 0; x < GRID_SIZE; ++x) {
         for (int z = 0; z < GRID_SIZE; ++z) {
             if (!grid[x][z].isWalkable()) continue;
-
             bool isSpawn = (x == spawnGX && z == spawnGZ);
             bool isRampHigh = (grid[x][z].type == CellType::RAMP_HIGH);
             bool isRampLow  = (grid[x][z].type == CellType::RAMP_LOW);
 
-            // Check orientation of corridor
             bool horiz = canTraverseEdge(x, z, 0) || canTraverseEdge(x, z, 1);
             bool vert  = canTraverseEdge(x, z, 2) || canTraverseEdge(x, z, 3);
             int deg = (canTraverseEdge(x, z, 0) ? 1 : 0) + (canTraverseEdge(x, z, 1) ? 1 : 0) +
                       (canTraverseEdge(x, z, 2) ? 1 : 0) + (canTraverseEdge(x, z, 3) ? 1 : 0);
 
-            bool shouldPlace = false;
-            if (isSpawn) {
-                shouldPlace = true;
-            } else if (isRampHigh) {
-                shouldPlace = true; // Light at top of slope
-            } else if (isRampLow) {
-                shouldPlace = false; // Leave lower half moodier so light spills down the ramp
-            } else if (deg >= 3) {
-                shouldPlace = true; // Always light junctions (or make them dramatic!)
-            } else if ((x + z) % 2 == 0) {
-                shouldPlace = true;
-            }
-
+            bool shouldPlace = isSpawn || isRampHigh || (!isRampLow && (deg >= 3 || (x + z) % 2 == 0));
             if (!shouldPlace) continue;
 
             LightBehavior beh = LightBehavior::STEADY;
             int distFromSpawn = std::abs(x - spawnGX) + std::abs(z - spawnGZ);
             if (!isSpawn && !isRampHigh && distFromSpawn >= 3) {
                 float r = f01(rng);
-                if (deadBudget > 0 && deg <= 2 && r < 0.13f) {
+                if (deadBudget > 0 && deg <= 2 && r < 0.14f) {
                     beh = LightBehavior::DEAD;
                     deadBudget--;
-                } else if (flickerBudget > 0 && r < 0.30f) {
+                } else if (flickerBudget > 0 && r < 0.32f) {
                     beh = LightBehavior::FLICKER;
                     flickerBudget--;
                 }
             }
-
             bool alongX = horiz && !vert;
             addTroffer(x, z, beh, alongX);
         }
     }
 
-    // Ensure at least 2 flicker lights and 1 dead light exist for atmosphere
-    for (auto& lf : lights) {
-        if (stats.flickerLights < 2 && lf.behavior == LightBehavior::STEADY &&
-            (std::abs(lf.gx - spawnGX) + std::abs(lf.gz - spawnGZ) >= 3)) {
-            lf.behavior = LightBehavior::FLICKER;
-            stats.steadyLights--;
-            stats.flickerLights++;
-        }
-    }
-
-    // 3. Place architectural & low-horror props
-    auto addProp = [&](PropType type, glm::vec3 pos, float yaw, glm::vec3 scale, bool collidable, glm::vec2 halfExtXZ) {
+    // 3. Architectural & storytelling props
+    auto addProp = [&](PropType type, glm::vec3 pos, float yaw, glm::vec3 scale,
+                       bool collidable, glm::vec2 halfExtXZ, float customParam = 0.0f) {
         PropInstance p;
         p.type = type;
         p.position = pos;
@@ -851,6 +721,7 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         p.aabbMaxXZ = glm::vec2(pos.x + halfExtXZ.x, pos.z + halfExtXZ.y);
         p.minY = pos.y;
         p.maxY = pos.y + scale.y;
+        p.customParam = customParam;
         props.push_back(p);
         if (collidable) {
             propColliders.push_back({p.aabbMinXZ, p.aabbMaxXZ});
@@ -858,7 +729,14 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         stats.propCount++;
     };
 
-    // 3a. Structural pillars in Upper Lobby corners (off-center liminal feel, keeping spawn center clear)
+    auto yawFacingDir = [](int d) -> float {
+        if (d == 0) return PI * 0.5f;   // +X
+        if (d == 1) return -PI * 0.5f;  // -X
+        if (d == 2) return 0.0f;        // +Z
+        return PI;                      // -Z
+    };
+
+    // 3a. Structural pillars in Upper Lobby corners (cast crisp shadows!)
     for (int dx : {-1, 1}) {
         for (int dz : {-1, 1}) {
             int px = spawnGX + dx;
@@ -866,16 +744,68 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
             if (inBounds(px, pz) && grid[px][pz].type == CellType::UPPER_LOBBY) {
                 if ((dx == -1 && dz == -1) || (dx == 1 && dz == 1)) {
                     glm::vec2 c = cellCenterXZ(px, pz);
-                    // Offset slightly toward lobby corner so walking paths remain wide
-                    glm::vec3 pos(c.x + dx * 0.55f, UPPER_FLOOR_Y, c.y + dz * 0.55f);
-                    addProp(PropType::PILLAR, pos, 0.0f, glm::vec3(0.56f, UPPER_CEIL_Y - UPPER_FLOOR_Y, 0.56f),
-                            true, glm::vec2(0.28f, 0.28f));
+                    glm::vec3 pos(c.x + dx * 0.52f, UPPER_FLOOR_Y, c.y + dz * 0.52f);
+                    addProp(PropType::PILLAR, pos, 0.0f, glm::vec3(0.58f, UPPER_CEIL_Y - UPPER_FLOOR_Y, 0.58f),
+                            true, glm::vec2(0.29f, 0.29f));
                 }
             }
         }
     }
 
-    // Collect dead-ends and junctions for intentional low-horror storytelling
+    // 3b. Drop-ceiling bulkhead beams framing lobby-to-corridor doorways
+    for (int x = 1; x < GRID_SIZE - 1; ++x) {
+        for (int z = 1; z < GRID_SIZE - 1; ++z) {
+            if (grid[x][z].type != CellType::UPPER_LOBBY && grid[x][z].type != CellType::LOWER_LOBBY)
+                continue;
+            glm::vec2 c = cellCenterXZ(x, z);
+            float cy = getCeilingHeight(c.x, c.y);
+            for (int d = 0; d < 4; ++d) {
+                if (!canTraverseEdge(x, z, d)) continue;
+                int nx = x + dirDX(d), nz = z + dirDZ(d);
+                if (grid[nx][nz].type == CellType::UPPER_CORRIDOR || grid[nx][nz].type == CellType::LOWER_CORRIDOR) {
+                    glm::vec3 bPos(c.x + dirDX(d) * (CELL_SIZE * 0.5f), cy - 0.14f, c.y + dirDZ(d) * (CELL_SIZE * 0.5f));
+                    float yaw = (d < 2) ? (PI * 0.5f) : 0.0f;
+                    addProp(PropType::CEILING_BEAM, bPos, yaw, glm::vec3(CELL_SIZE, 0.28f, 0.22f), false, glm::vec2(0.0f));
+                }
+            }
+        }
+    }
+
+    // 3c. Sloped metallic safety handrails along both side walls of every ramp
+    for (int x = 1; x < GRID_SIZE - 1; ++x) {
+        for (int z = 1; z < GRID_SIZE - 1; ++z) {
+            if (grid[x][z].type != CellType::RAMP_HIGH) continue;
+            int rd = grid[x][z].rampDir;
+            int rx2 = x + dirDX(rd), rz2 = z + dirDZ(rd);
+            if (!inBounds(rx2, rz2) || grid[rx2][rz2].type != CellType::RAMP_LOW) continue;
+
+            glm::vec2 c1 = cellCenterXZ(x, z);
+            glm::vec2 c2 = cellCenterXZ(rx2, rz2);
+            glm::vec2 mid = (c1 + c2) * 0.5f;
+            float midFloorY = (UPPER_FLOOR_Y + LOWER_FLOOR_Y) * 0.5f;
+            float slopeAngle = std::atan2(LOWER_FLOOR_Y - UPPER_FLOOR_Y, 2.0f * CELL_SIZE); // negative ~ -0.33 rad
+
+            // Local +X runs along descent direction rd
+            float yaw = 0.0f;
+            if (rd == 0) yaw = 0.0f;
+            else if (rd == 1) yaw = PI;
+            else if (rd == 2) yaw = -PI * 0.5f;
+            else yaw = PI * 0.5f;
+
+            // Left & right side offsets perpendicular to descent direction
+            int p1 = (rd < 2) ? 2 : 0;
+            float sideDist = CELL_SIZE * 0.5f - 0.10f;
+            for (float sign : {-1.0f, 1.0f}) {
+                glm::vec3 hPos(mid.x + dirDX(p1) * sideDist * sign,
+                               midFloorY + 0.92f,
+                               mid.y + dirDZ(p1) * sideDist * sign);
+                addProp(PropType::RAMP_HANDRAIL, hPos, yaw, glm::vec3(2.0f * CELL_SIZE - 0.35f, 0.045f, 0.045f),
+                        false, glm::vec2(0.0f), slopeAngle);
+            }
+        }
+    }
+
+    // Collect dead ends and junctions
     struct DeadEnd { int gx, gz, openDir; bool isLower; int dist; };
     std::vector<DeadEnd> deadEnds;
     std::vector<std::pair<int, int>> junctions;
@@ -889,15 +819,12 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
                 if (canTraverseEdge(x, z, d)) { deg++; openD = d; }
             }
             int dist = std::abs(x - spawnGX) + std::abs(z - spawnGZ);
-            if (deg == 1) {
-                deadEnds.push_back({x, z, openD, grid[x][z].isLower(), dist});
-            } else if (deg >= 3) {
-                junctions.push_back({x, z});
-            }
+            if (deg == 1) deadEnds.push_back({x, z, openD, grid[x][z].isLower(), dist});
+            else if (deg >= 3) junctions.push_back({x, z});
         }
     }
 
-    // 3b. Uncanny glowing slit door at the deepest lower-level dead end (or deepest overall)
+    // 3d. Glowing Slit Door at deepest lower dead end + False Doors with Room Plaques
     std::sort(deadEnds.begin(), deadEnds.end(), [](const DeadEnd& a, const DeadEnd& b) {
         if (a.isLower != b.isLower) return a.isLower > b.isLower;
         return a.dist > b.dist;
@@ -911,17 +838,11 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         float fy = getFloorHeight(c.x, c.y);
         float wallDist = CELL_SIZE * 0.5f - 0.06f;
         glm::vec3 dPos(c.x + dirDX(backWallDir) * wallDist, fy, c.y + dirDZ(backWallDir) * wallDist);
-
-        // Door faces into the corridor (direction de.openDir)
-        float yaw = 0.0f;
-        if (de.openDir == 0) yaw = 1.5707963f;        // faces +X
-        else if (de.openDir == 1) yaw = -1.5707963f;  // faces -X
-        else if (de.openDir == 2) yaw = 0.0f;         // faces +Z
-        else yaw = 3.14159265f;                       // faces -Z
+        float yaw = yawFacingDir(de.openDir);
 
         if (!placedSlitDoor) {
             addProp(PropType::GLOW_SLIT_DOOR, dPos, yaw, glm::vec3(1.15f, 2.25f, 0.14f), false, glm::vec2(0.0f));
-            // Dim/extinguish ceiling troffers right in front of the glowing slit door so its eerie cold light dominates
+            // Extinguish ceiling troffers in the slit door's blind alley so the cold cyan crack dominates
             int adjX = de.gx + dirDX(de.openDir);
             int adjZ = de.gz + dirDZ(de.openDir);
             for (auto& lf : lights) {
@@ -935,43 +856,47 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
                     }
                 }
             }
-            // Add eerie cold cyan-white glow light right in front of the door crack
             LightFixture slitLight;
-            slitLight.position = dPos + glm::vec3(dirDX(de.openDir) * 0.24f, 1.15f, dirDZ(de.openDir) * 0.24f);
+            slitLight.position = dPos + glm::vec3(dirDX(de.openDir) * 0.28f, 1.15f, dirDZ(de.openDir) * 0.28f);
             slitLight.axis = glm::vec3(0.0f, 0.85f, 0.0f);
-            slitLight.color = glm::vec3(0.45f, 0.88f, 1.00f);
-            slitLight.intensity = 1.65f;
-            slitLight.radius = 10.0f;
+            slitLight.color = glm::vec3(0.42f, 0.88f, 1.00f);
+            slitLight.intensity = 1.95f;
+            slitLight.radius = 11.0f;
             slitLight.phase = 0.0f;
             slitLight.behavior = LightBehavior::SLIT_CYAN;
             slitLight.gx = de.gx;
             slitLight.gz = de.gz;
             lights.push_back(slitLight);
             placedSlitDoor = true;
-        } else if (falseDoorCount < 4) {
+        } else if (falseDoorCount < 5) {
             addProp(PropType::FALSE_DOOR, dPos, yaw, glm::vec3(1.10f, 2.20f, 0.12f), false, glm::vec2(0.0f));
+            // Eerie room number plaque mounted beside the sealed door
+            int sideDir = (de.openDir < 2) ? 2 : 0;
+            glm::vec3 pPos = dPos + glm::vec3(dirDX(sideDir) * 0.78f, 1.56f, dirDZ(sideDir) * 0.78f)
+                                  + glm::vec3(dirDX(de.openDir) * 0.04f, 0.0f, dirDZ(de.openDir) * 0.04f);
+            addProp(PropType::ROOM_PLAQUE, pPos, yaw, glm::vec3(0.24f, 0.12f, 0.02f), false, glm::vec2(0.0f),
+                    static_cast<float>(falseDoorCount));
             falseDoorCount++;
         }
     }
 
-    // 3c. Procedural Overhead "Exit / Arrow" Signs at key junctions (dim eerie emerald glow)
+    // 3e. Overhead Glowing Emerald Exit Arrow Signs at branches
     int signCount = 0;
     for (const auto& [jx, jz] : junctions) {
         if (signCount >= 3) break;
         glm::vec2 c = cellCenterXZ(jx, jz);
         float ceilY = getCeilingHeight(c.x, c.y);
-        // Face broad glowing arrow down a traversable approach axis (North/South if open N/S, else East/West)
         bool openNS = canTraverseEdge(jx, jz, 2) || canTraverseEdge(jx, jz, 3);
-        float yaw = openNS ? 0.0f : 1.5707963f;
+        float yaw = openNS ? 0.0f : (PI * 0.5f);
         glm::vec3 sPos(c.x, ceilY - 0.34f, c.y);
-        addProp(PropType::EXIT_ARROW_SIGN, sPos, yaw, glm::vec3(0.74f, 0.28f, 0.08f), false, glm::vec2(0.0f));
+        addProp(PropType::EXIT_ARROW_SIGN, sPos, yaw, glm::vec3(0.76f, 0.28f, 0.08f), false, glm::vec2(0.0f));
 
         LightFixture signGlow;
         signGlow.position = sPos - glm::vec3(0.0f, 0.16f, 0.0f);
-        signGlow.axis = openNS ? glm::vec3(0.24f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 0.24f);
-        signGlow.color = glm::vec3(0.28f, 0.94f, 0.52f);
-        signGlow.intensity = 0.55f;
-        signGlow.radius = 6.0f;
+        signGlow.axis = openNS ? glm::vec3(0.26f, 0.0f, 0.0f) : glm::vec3(0.0f, 0.0f, 0.26f);
+        signGlow.color = glm::vec3(0.26f, 0.96f, 0.54f);
+        signGlow.intensity = 0.65f;
+        signGlow.radius = 6.5f;
         signGlow.phase = f01(rng) * 30.0f;
         signGlow.behavior = LightBehavior::EXIT_EMERALD;
         signGlow.gx = jx;
@@ -980,15 +905,51 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         signCount++;
     }
 
-    // 3d. Solitary Yellow "Wet Floor" A-frame signs at damp junctions / ramp landings
+    // 3f. Solitary abandoned metal folding chairs (classic uncanny liminal motif!)
+    int chairs = 0;
+    // Always place one crooked folding chair in an Upper Lobby corner facing the wall!
+    for (int dx : {-1, 1}) {
+        for (int dz : {-1, 1}) {
+            if (chairs >= 1) break;
+            if (dx == -1 && dz == 1) {
+                int cx = spawnGX + dx, cz = spawnGZ + dz;
+                if (inBounds(cx, cz) && grid[cx][cz].type == CellType::UPPER_LOBBY) {
+                    glm::vec2 c = cellCenterXZ(cx, cz);
+                    glm::vec3 pos(c.x - 0.72f, UPPER_FLOOR_Y, c.y + 0.72f);
+                    addProp(PropType::FOLDING_CHAIR, pos, 2.35f, glm::vec3(0.48f, 0.88f, 0.48f),
+                            true, glm::vec2(0.26f, 0.26f));
+                    chairs++;
+                }
+            }
+        }
+    }
+    for (int x = 1; x < GRID_SIZE - 1 && chairs < 4; ++x) {
+        for (int z = 1; z < GRID_SIZE - 1 && chairs < 4; ++z) {
+            if (grid[x][z].type != CellType::LOWER_LOBBY && grid[x][z].type != CellType::UPPER_CORRIDOR) continue;
+            if (x == spawnGX && z == spawnGZ) continue;
+            for (int d = 0; d < 4; ++d) {
+                if (!canTraverseEdge(x, z, d) && f01(rng) < 0.07f) {
+                    glm::vec2 c = cellCenterXZ(x, z);
+                    float fy = getFloorHeight(c.x, c.y);
+                    float offset = CELL_SIZE * 0.5f - 0.52f;
+                    glm::vec3 pos(c.x + dirDX(d) * offset, fy, c.y + dirDZ(d) * offset);
+                    addProp(PropType::FOLDING_CHAIR, pos, yawFacingDir(d) + (f01(rng) - 0.5f) * 0.35f,
+                            glm::vec3(0.48f, 0.88f, 0.48f), true, glm::vec2(0.26f, 0.26f));
+                    chairs++;
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3g. Yellow Wet Floor caution stands
     int wetSigns = 0;
     for (int x = 1; x < GRID_SIZE - 1 && wetSigns < 4; ++x) {
         for (int z = 1; z < GRID_SIZE - 1 && wetSigns < 4; ++z) {
             if (!grid[x][z].isWalkable() || grid[x][z].isRamp()) continue;
             if (x == spawnGX && z == spawnGZ) continue;
-            // Place near damp spots or junctions, offset against a closed wall so it never blocks passage
             for (int d = 0; d < 4; ++d) {
-                if (!canTraverseEdge(x, z, d) && grid[x][z].dampness > 0.38f && f01(rng) < 0.18f) {
+                if (!canTraverseEdge(x, z, d) && grid[x][z].dampness > 0.36f && f01(rng) < 0.18f) {
                     glm::vec2 c = cellCenterXZ(x, z);
                     float fy = getFloorHeight(c.x, c.y);
                     float offset = CELL_SIZE * 0.5f - 0.58f;
@@ -1002,60 +963,140 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         }
     }
 
-    // 3e. Abandoned crooked metal utility cabinets against corridor walls
+    // 3h. Weathered metal filing cabinets + stacked damp archive boxes
     int cabinets = 0;
-    for (int x = 1; x < GRID_SIZE - 1 && cabinets < 4; ++x) {
-        for (int z = 1; z < GRID_SIZE - 1 && cabinets < 4; ++z) {
-            if (grid[x][z].type != CellType::UPPER_CORRIDOR && grid[x][z].type != CellType::LOWER_CORRIDOR &&
+    int boxes = 0;
+    for (int x = 1; x < GRID_SIZE - 1; ++x) {
+        for (int z = 1; z < GRID_SIZE - 1; ++z) {
+            if (grid[x][z].type != CellType::UPPER_CORRIDOR &&
+                grid[x][z].type != CellType::LOWER_CORRIDOR &&
                 grid[x][z].type != CellType::LOWER_LOBBY) continue;
             for (int d = 0; d < 4; ++d) {
-                if (!canTraverseEdge(x, z, d) && f01(rng) < 0.08f) {
+                if (!canTraverseEdge(x, z, d)) {
                     glm::vec2 c = cellCenterXZ(x, z);
                     float fy = getFloorHeight(c.x, c.y);
-                    float offset = CELL_SIZE * 0.5f - 0.34f;
-                    glm::vec3 pos(c.x + dirDX(d) * offset, fy, c.y + dirDZ(d) * offset);
-                    float yaw = (d < 2) ? 1.5707963f : 0.0f;
-                    glm::vec2 halfExt = (d < 2) ? glm::vec2(0.28f, 0.48f) : glm::vec2(0.48f, 0.28f);
-                    addProp(PropType::METAL_CABINET, pos, yaw + (f01(rng) - 0.5f) * 0.08f,
-                            glm::vec3(0.88f, 1.55f, 0.48f), true, halfExt);
-                    cabinets++;
-                    break;
+                    if (cabinets < 4 && f01(rng) < 0.06f) {
+                        float offset = CELL_SIZE * 0.5f - 0.34f;
+                        glm::vec3 pos(c.x + dirDX(d) * offset, fy, c.y + dirDZ(d) * offset);
+                        float yaw = yawFacingDir(oppDir(d));
+                        glm::vec2 halfExt = (d < 2) ? glm::vec2(0.28f, 0.48f) : glm::vec2(0.48f, 0.28f);
+                        addProp(PropType::METAL_CABINET, pos, yaw + (f01(rng) - 0.5f) * 0.08f,
+                                glm::vec3(0.88f, 1.55f, 0.48f), true, halfExt);
+                        cabinets++;
+                        break;
+                    } else if (boxes < 5 && f01(rng) < 0.08f) {
+                        float offset = CELL_SIZE * 0.5f - 0.42f;
+                        glm::vec3 pos(c.x + dirDX(d) * offset, fy, c.y + dirDZ(d) * offset);
+                        addProp(PropType::CARDBOARD_BOXES, pos, f01(rng) * 6.283f,
+                                glm::vec3(0.54f, 0.72f, 0.48f), true, glm::vec2(0.30f, 0.30f));
+                        boxes++;
+                        break;
+                    }
                 }
             }
         }
     }
 
-    // 3f. Wall ventilation grilles & exposed overhead conduit pipes in lower sub-level
+    // 3i. Wall electrical outlets, ventilation grilles & lower-level overhead conduit pipes
     for (int x = 1; x < GRID_SIZE - 1; ++x) {
         for (int z = 1; z < GRID_SIZE - 1; ++z) {
             if (!grid[x][z].isWalkable() || grid[x][z].isRamp()) continue;
             glm::vec2 c = cellCenterXZ(x, z);
+            float fy = getFloorHeight(c.x, c.y);
             float cy = getCeilingHeight(c.x, c.y);
 
-            // Overhead conduit pipes in lower level corridors
             if (grid[x][z].isLower()) {
                 bool alongX = canTraverseEdge(x, z, 0) || canTraverseEdge(x, z, 1);
-                float yaw = alongX ? 0.0f : 1.5707963f;
+                float yaw = alongX ? 0.0f : (PI * 0.5f);
                 glm::vec3 pipePos(c.x + (alongX ? 0.0f : 0.95f), cy - 0.16f, c.y + (alongX ? 0.95f : 0.0f));
                 addProp(PropType::CONDUIT_PIPE, pipePos, yaw, glm::vec3(CELL_SIZE, 0.09f, 0.09f), false, glm::vec2(0.0f));
             }
 
-            // Wall ventilation grilles near ceiling
-            if (f01(rng) < 0.16f) {
+            if (f01(rng) < 0.18f) {
                 for (int d = 0; d < 4; ++d) {
                     if (!canTraverseEdge(x, z, d)) {
-                        float wallDist = CELL_SIZE * 0.5f - 0.03f;
+                        float wallDist = CELL_SIZE * 0.5f - 0.025f;
                         glm::vec3 vPos(c.x + dirDX(d) * wallDist, cy - 0.52f, c.y + dirDZ(d) * wallDist);
-                        float yaw = 0.0f;
-                        int openD = oppDir(d);
-                        if (openD == 0) yaw = 1.5707963f;
-                        else if (openD == 1) yaw = -1.5707963f;
-                        else if (openD == 2) yaw = 0.0f;
-                        else yaw = 3.14159265f;
-                        addProp(PropType::VENT_GRILLE, vPos, yaw, glm::vec3(0.62f, 0.34f, 0.05f), false, glm::vec2(0.0f));
+                        addProp(PropType::VENT_GRILLE, vPos, yawFacingDir(oppDir(d)),
+                                glm::vec3(0.62f, 0.34f, 0.05f), false, glm::vec2(0.0f));
                         break;
                     }
                 }
+            }
+
+            // Electrical wall outlets near baseboard (subtle realistic detail!)
+            if (f01(rng) < 0.24f) {
+                for (int d = 0; d < 4; ++d) {
+                    if (!canTraverseEdge(x, z, d)) {
+                        float wallDist = CELL_SIZE * 0.5f - 0.015f;
+                        glm::vec3 oPos(c.x + dirDX(d) * wallDist, fy + 0.36f, c.y + dirDZ(d) * wallDist);
+                        addProp(PropType::WALL_OUTLET, oPos, yawFacingDir(oppDir(d)),
+                                glm::vec3(0.09f, 0.13f, 0.02f), false, glm::vec2(0.0f));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void BackroomsWorld::buildShadowGrid() {
+    shadowGrid.assign(SHADOW_GRID_RES * SHADOW_GRID_RES, 0);
+
+    // Fill walkable cells with 255 (open air)
+    for (int gx = 0; gx < GRID_SIZE; ++gx) {
+        for (int gz = 0; gz < GRID_SIZE; ++gz) {
+            if (!grid[gx][gz].isWalkable()) continue;
+            for (int sx = 0; sx < SHADOW_SUBDIV; ++sx) {
+                for (int sz = 0; sz < SHADOW_SUBDIV; ++sz) {
+                    int px = gx * SHADOW_SUBDIV + sx;
+                    int pz = gz * SHADOW_SUBDIV + sz;
+                    shadowGrid[pz * SHADOW_GRID_RES + px] = 255;
+                }
+            }
+        }
+    }
+
+    // Stamp thin opaque barrier along any closed edge between two walkable cells (e.g., ramp retaining walls)
+    for (int gx = 0; gx < GRID_SIZE; ++gx) {
+        for (int gz = 0; gz < GRID_SIZE; ++gz) {
+            if (!grid[gx][gz].isWalkable()) continue;
+            for (int d = 0; d < 4; ++d) {
+                int nx = gx + dirDX(d), nz = gz + dirDZ(d);
+                if (inBounds(nx, nz) && grid[nx][nz].isWalkable() && !canTraverseEdge(gx, gz, d)) {
+                    if (d == 0) {
+                        int px = (gx + 1) * SHADOW_SUBDIV - 1;
+                        for (int sz = 0; sz < SHADOW_SUBDIV; ++sz)
+                            shadowGrid[(gz * SHADOW_SUBDIV + sz) * SHADOW_GRID_RES + px] = 0;
+                    } else if (d == 1) {
+                        int px = gx * SHADOW_SUBDIV;
+                        for (int sz = 0; sz < SHADOW_SUBDIV; ++sz)
+                            shadowGrid[(gz * SHADOW_SUBDIV + sz) * SHADOW_GRID_RES + px] = 0;
+                    } else if (d == 2) {
+                        int pz = (gz + 1) * SHADOW_SUBDIV - 1;
+                        for (int sx = 0; sx < SHADOW_SUBDIV; ++sx)
+                            shadowGrid[pz * SHADOW_GRID_RES + (gx * SHADOW_SUBDIV + sx)] = 0;
+                    } else {
+                        int pz = gz * SHADOW_SUBDIV;
+                        for (int sx = 0; sx < SHADOW_SUBDIV; ++sx)
+                            shadowGrid[pz * SHADOW_GRID_RES + (gx * SHADOW_SUBDIV + sx)] = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    // Stamp structural pillars & metal cabinets as shadow casters!
+    float texelWorld = CELL_SIZE / static_cast<float>(SHADOW_SUBDIV);
+    for (const auto& p : props) {
+        if (p.type != PropType::PILLAR && p.type != PropType::METAL_CABINET) continue;
+        int minX = std::max(0, static_cast<int>(std::floor(p.aabbMinXZ.x / texelWorld)));
+        int maxX = std::min(SHADOW_GRID_RES - 1, static_cast<int>(std::floor(p.aabbMaxXZ.x / texelWorld)));
+        int minZ = std::max(0, static_cast<int>(std::floor(p.aabbMinXZ.y / texelWorld)));
+        int maxZ = std::min(SHADOW_GRID_RES - 1, static_cast<int>(std::floor(p.aabbMaxXZ.y / texelWorld)));
+        for (int pz = minZ; pz <= maxZ; ++pz) {
+            for (int px = minX; px <= maxX; ++px) {
+                shadowGrid[pz * SHADOW_GRID_RES + px] = 0;
             }
         }
     }
@@ -1065,10 +1106,8 @@ glm::vec3 BackroomsWorld::resolveMovement(const glm::vec3& currentPos, const glm
     float nx = currentPos.x + desiredDelta.x;
     float nz = currentPos.z + desiredDelta.z;
 
-    // Sub-step large deltas for rock-solid collision
     const int subSteps = 2;
-    float curX = currentPos.x;
-    float curZ = currentPos.z;
+    float curX = currentPos.x, curZ = currentPos.z;
     float stepX = (nx - curX) / subSteps;
     float stepZ = (nz - curZ) / subSteps;
 
@@ -1078,37 +1117,29 @@ glm::vec3 BackroomsWorld::resolveMovement(const glm::vec3& currentPos, const glm
 
         int gx, gz;
         worldToGrid(curX, curZ, gx, gz);
-
-        // If somehow outside valid cell, clamp back to previous cell
         if (!inBounds(gx, gz) || !grid[gx][gz].isWalkable()) {
             curX -= stepX;
             curZ -= stepZ;
             worldToGrid(curX, curZ, gx, gz);
         }
 
-        // Enforce walls on any non-traversable edge of the current cell (and corner posts!)
         for (int iter = 0; iter < 3; ++iter) {
             worldToGrid(curX, curZ, gx, gz);
             if (!inBounds(gx, gz)) break;
 
-            float x0 = gx * CELL_SIZE;
-            float x1 = (gx + 1) * CELL_SIZE;
-            float z0 = gz * CELL_SIZE;
-            float z1 = (gz + 1) * CELL_SIZE;
+            float x0 = gx * CELL_SIZE, x1 = (gx + 1) * CELL_SIZE;
+            float z0 = gz * CELL_SIZE, z1 = (gz + 1) * CELL_SIZE;
 
             if (!canTraverseEdge(gx, gz, 0)) curX = std::min(curX, x1 - PLAYER_RADIUS);
             if (!canTraverseEdge(gx, gz, 1)) curX = std::max(curX, x0 + PLAYER_RADIUS);
             if (!canTraverseEdge(gx, gz, 2)) curZ = std::min(curZ, z1 - PLAYER_RADIUS);
             if (!canTraverseEdge(gx, gz, 3)) curZ = std::max(curZ, z0 + PLAYER_RADIUS);
 
-            // Push out of diagonal solid corner cells so player cannot clip wall corners
             for (int ox = -1; ox <= 1; ++ox) {
                 for (int oz = -1; oz <= 1; ++oz) {
                     if (ox == 0 && oz == 0) continue;
-                    int tx = gx + ox;
-                    int tz = gz + oz;
+                    int tx = gx + ox, tz = gz + oz;
                     bool block = !inBounds(tx, tz) || !grid[tx][tz].isWalkable();
-                    // Also block diagonal cell if not reachable around the corner
                     if (!block && ox != 0 && oz != 0) {
                         int dX = (ox > 0) ? 0 : 1;
                         int dZ = (oz > 0) ? 2 : 3;
@@ -1124,7 +1155,6 @@ glm::vec3 BackroomsWorld::resolveMovement(const glm::vec3& currentPos, const glm
                 }
             }
 
-            // Collide with solid props (pillars, cabinets, wet floor signs)
             for (const auto& box : propColliders) {
                 pushOutOfAABB(curX, curZ, PLAYER_RADIUS,
                               box.minXZ.x, box.maxXZ.x,
@@ -1170,11 +1200,9 @@ std::string BackroomsWorld::getZoneName(float x, float z) const {
 float BackroomsWorld::evaluateLightMultiplier(const LightFixture& lf, float timeSec) {
     if (lf.behavior == LightBehavior::DEAD) return 0.0f;
     if (lf.behavior == LightBehavior::STEADY) {
-        // Ultra-subtle 60Hz ballast micro-hum (0.97..1.00)
         return 0.985f + 0.015f * std::sin(timeSec * 12.0f + lf.phase);
     }
     if (lf.behavior == LightBehavior::FLICKER) {
-        // Gentle, irregular low-frequency aging ballast dip — strictly bounded in [0.48, 1.0], NO harsh full-screen flash
         float t = timeSec + lf.phase;
         float slowWave = 0.5f + 0.5f * std::sin(t * 2.3f + std::sin(t * 0.9f) * 2.0f);
         float sputter  = 0.5f + 0.5f * std::sin(t * 11.5f) * std::sin(t * 4.7f);
@@ -1197,7 +1225,7 @@ float BackroomsWorld::estimateIllumination(const glm::vec3& pos, float timeSec) 
         float dist = glm::length(lf.position - pos);
         if (dist > lf.radius) continue;
         float mul = evaluateLightMultiplier(lf, timeSec);
-        float att = 1.0f / (1.0f + 0.18f * dist + 0.06f * dist * dist);
+        float att = 1.0f / (1.0f + 0.18f * dist + 0.08f * dist * dist);
         total += lf.intensity * mul * att;
     }
     return clampf(total, 0.0f, 1.5f);
@@ -1205,7 +1233,6 @@ float BackroomsWorld::estimateIllumination(const glm::vec3& pos, float timeSec) 
 
 std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
     std::vector<CameraShot> shots;
-
     auto yawFromDir = [](int d) -> float {
         if (d == 0) return 0.0f;
         if (d == 1) return 180.0f;
@@ -1213,11 +1240,11 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
         return -90.0f;
     };
 
-    // Shot 1: Spawn Lobby overview (pillars + classic yellow wallpaper + open corridor entry)
-    shots.push_back({"01_upper_lobby", "Upper Lobby & Structural Pillars",
+    // Shot 1: Spawn Lobby with structural pillars, bulkhead beam & corridor opening
+    shots.push_back({"01_upper_lobby", "Upper Lobby, Pillars & Bulkhead Beam",
                      spawnPos, spawnYaw + 18.0f, -4.0f});
 
-    // Shot 2: Long Upper Corridor looking down toward turns & fog
+    // Shot 2: Long Upper Corridor vanishing into exponential fog
     {
         int bestX = -1, bestZ = -1, bestD = 0, bestLen = -1;
         for (int x = 1; x < GRID_SIZE - 1; ++x) {
@@ -1225,12 +1252,8 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
                 if (grid[x][z].type != CellType::UPPER_CORRIDOR) continue;
                 for (int d = 0; d < 4; ++d) {
                     int len = 0, cx = x, cz = z;
-                    while (canTraverseEdge(cx, cz, d)) {
-                        cx += dirDX(d); cz += dirDZ(d); len++;
-                    }
-                    if (len > bestLen) {
-                        bestLen = len; bestX = x; bestZ = z; bestD = d;
-                    }
+                    while (canTraverseEdge(cx, cz, d)) { cx += dirDX(d); cz += dirDZ(d); len++; }
+                    if (len > bestLen) { bestLen = len; bestX = x; bestZ = z; bestD = d; }
                 }
             }
         }
@@ -1242,7 +1265,7 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
         }
     }
 
-    // Shot 3: Top of the Descending Ramp looking down into the colder lower sub-level
+    // Shot 3 & 4: Descending & Ascending Ramp with industrial safety handrails
     for (int x = 1; x < GRID_SIZE - 1; ++x) {
         bool found = false;
         for (int z = 1; z < GRID_SIZE - 1; ++z) {
@@ -1250,10 +1273,9 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
                 int rd = grid[x][z].rampDir;
                 int ux = x - dirDX(rd), uz = z - dirDZ(rd);
                 glm::vec2 c = cellCenterXZ(ux, uz);
-                shots.push_back({"03_descending_ramp", "Descending Slope Transition (Upper to Lower)",
+                shots.push_back({"03_descending_ramp", "Descending Slope with Safety Handrails",
                                  glm::vec3(c.x, getFloorHeight(c.x, c.y) + PLAYER_EYE_HEIGHT, c.y),
                                  yawFromDir(rd), -14.0f});
-                // Also Shot 4: Looking UP the ramp from the damp lower landing
                 int lx = x + dirDX(rd) * 2, lz = z + dirDZ(rd) * 2;
                 if (inBounds(lx, lz) && grid[lx][lz].isWalkable()) {
                     glm::vec2 lc = cellCenterXZ(lx, lz);
@@ -1268,7 +1290,7 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
         if (found) break;
     }
 
-    // Shot 5: Branching T-Junction / Crossroads facing the broad face of a glowing emerald Exit Arrow Sign
+    // Shot 5: Branching T-Junction with glowing emerald Exit Arrow Sign & props
     for (const auto& p : props) {
         if (p.type == PropType::EXIT_ARROW_SIGN) {
             int jx, jz;
@@ -1281,7 +1303,7 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
                     glm::vec2 c = cellCenterXZ(nx, nz);
                     shots.push_back({"05_branch_exit_sign", "Corridor Branch & Glowing Emerald Sign",
                                      glm::vec3(c.x, getFloorHeight(c.x, c.y) + PLAYER_EYE_HEIGHT, c.y),
-                                     yawFromDir(oppDir(d)), 5.0f});
+                                     yawFromDir(oppDir(d)), 4.0f});
                     break;
                 }
             }
@@ -1289,7 +1311,7 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
         }
     }
 
-    // Shot 6: Lower Damp Conduit Corridor with overhead pipes & cold greenish lighting
+    // Shot 6: Lower Damp Conduit Hall with dangling ceiling cables, wet floor sign & cold fog
     {
         int bestX = -1, bestZ = -1, bestD = 0, bestLen = -1;
         for (int x = 1; x < GRID_SIZE - 1; ++x) {
@@ -1300,30 +1322,37 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
                     while (canTraverseEdge(cx, cz, d) && grid[cx + dirDX(d)][cz + dirDZ(d)].isLower()) {
                         cx += dirDX(d); cz += dirDZ(d); len++;
                     }
-                    if (len > bestLen) {
-                        bestLen = len; bestX = x; bestZ = z; bestD = d;
-                    }
+                    if (len > bestLen) { bestLen = len; bestX = x; bestZ = z; bestD = d; }
                 }
             }
         }
         if (bestX >= 0) {
             glm::vec2 c = cellCenterXZ(bestX, bestZ);
-            shots.push_back({"06_lower_conduit_hall", "Lower Damp Conduit Corridor (Cold Lighting)",
+            shots.push_back({"06_lower_conduit_hall", "Lower Damp Conduit Hall & Dangling Cables",
                              glm::vec3(c.x, getFloorHeight(c.x, c.y) + PLAYER_EYE_HEIGHT, c.y),
                              yawFromDir(bestD), -3.0f});
         }
     }
 
-    // Shot 7: Dead-Light Dark Shadow Pool & Aging Ballast Zone
+    // Shot 7: Dead-Light Dark Shadow Zone (now with REAL wall shadow occlusion!)
     for (const auto& lf : lights) {
         if (lf.behavior == LightBehavior::DEAD) {
+            // Skip slit door cell (covered by Shot 8)
+            bool nearSlit = false;
+            for (const auto& p : props) {
+                if (p.type == PropType::GLOW_SLIT_DOOR) {
+                    int sx, sz; worldToGrid(p.position.x, p.position.z, sx, sz);
+                    if (std::abs(sx - lf.gx) + std::abs(sz - lf.gz) <= 1) nearSlit = true;
+                }
+            }
+            if (nearSlit) continue;
             for (int d = 0; d < 4; ++d) {
                 if (canTraverseEdge(lf.gx, lf.gz, d)) {
                     int nx = lf.gx + dirDX(d), nz = lf.gz + dirDZ(d);
                     glm::vec2 c = cellCenterXZ(nx, nz);
-                    shots.push_back({"07_dead_light_shadow", "Burned-Out Fixture & Low-Light Shadow Zone",
+                    shots.push_back({"07_dead_light_shadow", "Burned-Out Fixture & Deep Wall-Occluded Shadow",
                                      glm::vec3(c.x, getFloorHeight(c.x, c.y) + PLAYER_EYE_HEIGHT, c.y),
-                                     yawFromDir(oppDir(d)), 4.0f});
+                                     yawFromDir(oppDir(d)), 3.0f});
                     break;
                 }
             }
@@ -1331,7 +1360,7 @@ std::vector<CameraShot> BackroomsWorld::buildShowcaseShots() const {
         }
     }
 
-    // Shot 8: Uncanny Glowing Slit Door at Deep Dead End
+    // Shot 8: Deep Dead-End Uncanny Glowing Slit Door with HDR Bloom & Volumetric Light
     for (const auto& p : props) {
         if (p.type == PropType::GLOW_SLIT_DOOR) {
             int dx, dz;
