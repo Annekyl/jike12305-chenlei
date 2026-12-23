@@ -17,12 +17,17 @@
 - **GLM 0.9.8.5** (`third_party/glm`)
 - 课程提供头文件：`include/Shader.h`、`include/Camera.h`
 
-### 1.2 编译与运行
+### 1.2 快速运行与编译
 
-**方式 A：Windows MinGW / MSYS2（一键脚本，推荐）**
+**方式 A：直接运行（Windows 10/11 免配置，推荐）**
+从 GitHub 下载仓库（`Download ZIP` 解压或 `git clone`）后，直接双击根目录的 `backrooms.exe` 即可运行：
+- 程序已静态链接 C/C++ 运行库，**无需安装 MinGW、CMake、Visual Studio 或任何第三方依赖库**
+- 保持 `backrooms.exe` 与同级 `shaders/` 文件夹在同一目录下即可（需显卡驱动支持 OpenGL 3.3）
+
+**方式 B：从源码重新编译 — Windows MinGW / MSYS2**
 ```bat
 build.bat
-build\backrooms.exe
+backrooms.exe
 ```
 或使用 `Makefile`：
 ```bash
@@ -30,7 +35,7 @@ mingw32-make
 ./build/backrooms.exe
 ```
 
-**方式 B：CMake + Visual Studio 2022**
+**方式 C：从源码重新编译 — CMake + Visual Studio 2022（或跨平台）**
 ```bash
 cmake -B build
 cmake --build build --config Release
@@ -58,9 +63,10 @@ cmake --build build --config Release
 
 ```text
 .
+├── backrooms.exe            # 预编译 Windows 静态链接可执行程序（下载后双击即运行）
 ├── CMakeLists.txt           # CMake 构建配置（支持 VS2022 / Ninja / MinGW）
 ├── Makefile                 # MinGW Make 构建配置
-├── build.bat                # Windows 一键编译脚本
+├── build.bat                # Windows 一键静态编译脚本
 ├── include/
 │   ├── Camera.h             # 第一人称相机头文件
 │   └── Shader.h             # 独立外部 GLSL 着色器磁盘读取与编译封装

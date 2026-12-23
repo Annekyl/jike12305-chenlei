@@ -19,8 +19,9 @@ for %%F in (main WorldGen GeometryBuilder Renderer) do (
     g++ %CXX_FLAGS% -c src/%%F.cpp -o build/%%F.o || exit /b 1
 )
 
-echo [3/3] Linking build\backrooms.exe...
-g++ build\main.o build\WorldGen.o build\GeometryBuilder.o build\Renderer.o build\glad.o build\glfw_*.o -o build\backrooms.exe -lopengl32 -lgdi32 -luser32 -lshell32 || exit /b 1
+echo [3/3] Linking standalone build\backrooms.exe...
+g++ build\main.o build\WorldGen.o build\GeometryBuilder.o build\Renderer.o build\glad.o build\glfw_*.o -o build\backrooms.exe -static -static-libgcc -static-libstdc++ -s -lopengl32 -lgdi32 -luser32 -lshell32 || exit /b 1
+copy /Y build\backrooms.exe backrooms.exe >nul || exit /b 1
 
-echo Build succeeded: build\backrooms.exe
+echo Build succeeded: backrooms.exe and build\backrooms.exe
 endlocal

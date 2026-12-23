@@ -3,6 +3,7 @@ build/
 out/
 bin/
 *.exe
+!/backrooms.exe
 *.o
 *.obj
 *.a
@@ -24,5 +25,8 @@ Thumbs.db
 # Course handout / local archives (not project source)
 上机准备.zip
 上机说明.pdf
+Backrooms_效果图.pdf
+Backrooms_演示视频.mp4
+效果图.pdf
 *.msi
 *.zip

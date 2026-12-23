@@ -162,6 +162,7 @@ void processMovement(GLFWwindow* window, AppState& app, float dt) {
 std::string resolveShaderDir(const char* argv0) {
     namespace fs = std::filesystem;
     if (fs::exists("shaders/scene.vert")) return "shaders";
+    if (fs::exists("../shaders/scene.vert")) return "../shaders";
     if (argv0) {
         fs::path exeDir = fs::path(argv0).parent_path();
         if (fs::exists(exeDir / "shaders" / "scene.vert")) return (exeDir / "shaders").string();

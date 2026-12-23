@@ -4,7 +4,7 @@ CXX = g++
 CFLAGS   = -O2 -D_GLFW_WIN32 -Ithird_party/glfw/include -Ithird_party/glad/include
 CXXFLAGS = -O2 -std=c++17 -Wall -Wextra -Wno-unused-parameter \
            -Iinclude -Isrc -Ithird_party/glad/include -Ithird_party/glfw/include -Ithird_party/glm
-LDFLAGS  = -lopengl32 -lgdi32 -luser32 -lshell32
+LDFLAGS  = -static -static-libgcc -static-libstdc++ -s -lopengl32 -lgdi32 -luser32 -lshell32
 
 BUILD_DIR = build
 GLFW_DIR  = third_party/glfw/src

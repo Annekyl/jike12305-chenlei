@@ -29,6 +29,13 @@ target_include_directories(backrooms PRIVATE
 find_package(OpenGL REQUIRED)
 target_link_libraries(backrooms PRIVATE glfw OpenGL::GL)
 
+# Statically link C/C++ runtime on Windows so the executable runs without extra runtime DLLs
+if(MINGW)
+    target_link_options(backrooms PRIVATE -static -static-libgcc -static-libstdc++ -s)
+elseif(MSVC)
+    set_property(TARGET backrooms PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 # Copy shaders next to executable after build
 add_custom_command(TARGET backrooms POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
