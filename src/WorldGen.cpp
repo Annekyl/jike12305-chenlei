@@ -1015,7 +1015,6 @@ void BackroomsWorld::populateLightsAndProps(uint32_t seed, int spawnGX, int spaw
         for (int z = 1; z < GRID_SIZE - 1; ++z) {
             if (!grid[x][z].isWalkable() || grid[x][z].isRamp()) continue;
             glm::vec2 c = cellCenterXZ(x, z);
-            float fy = getFloorHeight(c.x, c.y);
             float cy = getCeilingHeight(c.x, c.y);
 
             // Overhead conduit pipes in lower level corridors
